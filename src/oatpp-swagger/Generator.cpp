@@ -26,8 +26,9 @@
 
 #include "oatpp/core/utils/ConversionUtils.hpp"
 #include "oatpp/core/data/stream/BufferStream.hpp"
-
+#include "oatpp/core/data/mapping/type/Object.hpp"
 #include <limits>
+
 
 namespace oatpp { namespace swagger {
 
@@ -127,6 +128,23 @@ oatpp::Object<oas3::Schema> Generator::generateSchemaForTypeObject(const Type* t
     for(auto* p : properties->getList()) {
       const auto& defaultValue = p->get(static_cast<oatpp::BaseObject*>(instance.get()));
       result->properties[p->name] = generateSchemaForType(p->type, true, usedTypes, p, defaultValue);
+
+      // --- oneOf patch: check for type selector enumerator ---
+      oatpp::List<oatpp::Object<oas3::Schema>> oneOfSchemas = oatpp::List<oatpp::Object<oas3::Schema>>::createShared();
+      // Use runtime helper: enumerateTypesForSelector (uses property name)
+      // Use correct namespace for enumerateTypesForSelector (it's in oatpp::data::mapping::type::__class)
+      enumerateTypesForSelectorErased(
+        p->type,
+        p->name,
+        [&](const oatpp::data::mapping::type::Type* t, const std::string& typeName) {
+          auto schema = generateSchemaForType(t, true, usedTypes, nullptr, nullptr);
+          if (schema) oneOfSchemas->push_back(schema);
+        }
+      );
+      if (oneOfSchemas && oneOfSchemas->size() > 0) {
+        result->properties[p->name]->oneOf = oneOfSchemas;
+      }
+      // --- end oneOf patch ---
     }
 
     result->required = oatpp::List<oatpp::String>::createShared();
@@ -437,6 +455,7 @@ void Generator::generatePathItemData(const std::shared_ptr<Endpoint>& endpoint, 
     }
 
     if(info->authorization) {
+    	
       OATPP_ASSERT(!info->securityRequirements.empty() && "[oatpp-swagger::oas3::Generator::generatePathItemData()]: Error. Authorized endpoint with no security requirements (info->addSecurityRequirement()) set.");
 
       if (!info->securityRequirements.empty()) {
@@ -593,6 +612,7 @@ oatpp::Object<oas3::Components> Generator::generateComponents(const UsedTypes &d
   if(securitySchemes) {
     result->securitySchemes = {};
     for (const auto &ss : usedSecuritySchemes) {
+		
         OATPP_ASSERT(securitySchemes->find(ss.first) != securitySchemes->end() && "[oatpp-swagger::oas3::Generator::generateComponents()]: Error. Requested unknown security requirement.");
         result->securitySchemes[ss.first] = generateSecurityScheme(securitySchemes->at(ss.first));
     }
