@@ -127,29 +127,16 @@ oatpp::Object<oas3::Schema> Generator::generateSchemaForTypeObject(const Type* t
 
     for(auto* p : properties->getList()) {
       const auto& defaultValue = p->get(static_cast<oatpp::BaseObject*>(instance.get()));
-      result->properties[p->name] = generateSchemaForType(p->type, true, usedTypes, p, defaultValue);
 
-      // --- oneOf patch: check for type selector enumerator ---
-      oatpp::List<oatpp::Object<oas3::Schema>> oneOfSchemas = oatpp::List<oatpp::Object<oas3::Schema>>::createShared();
-      // Use runtime helper: enumerateTypesForSelector (uses property name)
-      // Use correct namespace for enumerateTypesForSelector (it's in oatpp::data::mapping::type::__class)
-      enumerateTypesForSelectorErased(
-        p->type,
-        p->name,
-        [&](const oatpp::data::mapping::type::Type* t, const std::string& typeName) {
-          auto schema = generateSchemaForType(t, true, usedTypes, nullptr, nullptr);
-          if (schema) oneOfSchemas->push_back(schema);
-        }
-      );
-      if (oneOfSchemas && oneOfSchemas->size() > 0) {
-        result->properties[p->name]->oneOf = oneOfSchemas;
-      }
-      // --- end oneOf patch ---
+      result->properties[p->name] = generateSchemaForType(p->type, true, usedTypes, p, defaultValue);
     }
 
-    result->required = oatpp::List<oatpp::String>::createShared();
+    
     for (auto* p : properties->getList()) {
       if (p->info.required) {
+        if(!result->required) {
+          result->required = oatpp::List<oatpp::String>::createShared();
+		}
         result->required->push_back(p->name);
       }
     }
@@ -213,6 +200,18 @@ oatpp::Object<oas3::Schema> Generator::generateSchemaForAbstractPairList(const T
   return result;
 }
 
+oatpp::Object<oas3::Schema> Generator::generateSchemaForAbstractUnorderedMap(const Type* type, bool linkSchema, UsedTypes& usedTypes, oatpp::BaseObject::Property* property) {
+      OATPP_ASSERT(type && "[oatpp-swagger::oas3::Generator::generateSchemaForAbstractUnorderedMap()]: Error. Type should not be null.");
+	  auto result = oas3::Schema::createShared();
+
+      if (type->params.front()->classId.id == oatpp::String::Class::CLASS_ID.id) {
+                result->type = "object";
+                result->additionalProperties = generateSchemaForType(type->params.back(), linkSchema, usedTypes);
+      }
+      return result;
+
+}
+
 oatpp::Object<oas3::Schema> Generator::generateSchemaForType(const Type* type, bool linkSchema, UsedTypes& usedTypes, oatpp::BaseObject::Property* property, const oatpp::Void& defaultValue) {
 
   OATPP_ASSERT(type && "[oatpp-swagger::oas3::Generator::generateSchemaForType()]: Error. Type should not be null.");
@@ -227,14 +226,33 @@ oatpp::Object<oas3::Schema> Generator::generateSchemaForType(const Type* type, b
     result = generateSchemaForCollection_1D(type, linkSchema, usedTypes, false);
   } else if(classId == oatpp::data::mapping::type::__class::AbstractList::CLASS_ID.id) {
     result = generateSchemaForCollection_1D(type, linkSchema, usedTypes, false);
-  } else if(classId == oatpp::data::mapping::type::__class::AbstractUnorderedSet::CLASS_ID.id) {
-    result = generateSchemaForCollection_1D(type, linkSchema, usedTypes, true);
+  } else if (classId == oatpp::data::mapping::type::__class::AbstractUnorderedSet::CLASS_ID.id) {
+      result = generateSchemaForCollection_1D(type, linkSchema, usedTypes, true);
+  } else if (classId == oatpp::data::mapping::type::__class::AbstractUnorderedMap::CLASS_ID.id) {
+      result = generateSchemaForAbstractUnorderedMap(type, linkSchema, usedTypes, property);
   } else if(classId == oatpp::data::mapping::type::__class::AbstractPairList::CLASS_ID.id) {
     result = generateSchemaForAbstractPairList(type, linkSchema, usedTypes, property);
   } else if(classId == oatpp::data::mapping::type::__class::AbstractEnum::CLASS_ID.id) {
     result = generateSchemaForEnum(type, linkSchema, usedTypes, property);
   } else {
-    result = generateSchemaForSimpleType(type, property, defaultValue);
+    if(property!= nullptr && property->info.typeEnumerator != nullptr && property->info.typeSelector != nullptr) {
+      // enumerate types
+		printf("Property '%s' has typeSelector and typeEnumerator\n", property->name);
+      std::unordered_map<std::string, const Type*> enumTypes;
+      property->info.typeEnumerator->enumerateTypes(nullptr, enumTypes);
+      if(!enumTypes.empty()) {
+        result = oas3::Schema::createShared();
+        result->oneOf = oatpp::List<oatpp::Object<oas3::Schema>>::createShared();
+        for (auto& v : enumTypes) {
+          result->oneOf->push_back(generateSchemaForType(v.second, linkSchema, usedTypes));
+        }
+      }
+	}
+    else
+    {
+        result = generateSchemaForSimpleType(type, property, defaultValue);
+    }
+    
   }
 
   if(!result) {
@@ -533,8 +551,20 @@ void Generator::decomposeObject(const Type* type, UsedTypes& decomposedTypes) {
   auto properties = polymorphicDispatcher->getProperties();
 
   for(auto* p : properties->getList()) {
-    decomposeType(p->type, decomposedTypes);
+    if(p->info.typeEnumerator != nullptr && p->info.typeSelector != nullptr) {
+     // enumerate types
+      std::unordered_map<std::string, const Type*> enumTypes;
+      p->info.typeEnumerator->enumerateTypes(nullptr, enumTypes);
+      for (auto& v : enumTypes) {
+          decomposeType(v.second, decomposedTypes);
+	  }
+    }else
+    {
+        decomposeType(p->type, decomposedTypes);
+    }
   }
+    
+    
 
 }
 
@@ -573,11 +603,28 @@ void Generator::decomposeType(const Type* type, UsedTypes& decomposedTypes) {
     decomposeCollection_1D(type, decomposedTypes);
   } else if(classId == oatpp::data::mapping::type::__class::AbstractUnorderedSet::CLASS_ID.id){
     decomposeCollection_1D(type, decomposedTypes);
-  } else if(classId == oatpp::data::mapping::type::__class::AbstractPairList::CLASS_ID.id){
-    decomposeMap(type, decomposedTypes);
+  }
+  else if (classId == oatpp::data::mapping::type::__class::AbstractPairList::CLASS_ID.id) {
+      decomposeMap(type, decomposedTypes);
+  }
+  else if (classId == oatpp::data::mapping::type::__class::AbstractUnorderedMap::CLASS_ID.id) {
+      decomposeMap(type, decomposedTypes);
+  
   } else if(classId == oatpp::data::mapping::type::__class::AbstractEnum::CLASS_ID.id){
     decomposeEnum(type, decomposedTypes);
   }
+  else
+	{
+	  // detect if type has interpretation
+           auto interpretation = type->findInterpretation(m_config->enableInterpretations);
+           if(interpretation)
+           {
+			   decomposeType(interpretation->getInterpretationType(), decomposedTypes);
+           }
+	}
+
+      
+
 }
   
 Generator::UsedTypes Generator::decomposeTypes(UsedTypes& usedTypes) {

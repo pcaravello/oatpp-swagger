@@ -72,6 +72,7 @@ private:
   oatpp::Object<oas3::Schema> generateSchemaForTypeObject(const Type* type, bool linkSchema, UsedTypes& usedTypes);
   oatpp::Object<oas3::Schema> generateSchemaForEnum(const Type* type, bool linkSchema, UsedTypes& usedTypes, oatpp::BaseObject::Property* property = nullptr);
   oatpp::Object<oas3::Schema> generateSchemaForAbstractPairList(const Type* type, bool linkSchema, UsedTypes& usedTypes, oatpp::BaseObject::Property* property = nullptr);
+  oatpp::Object<oas3::Schema> generateSchemaForAbstractUnorderedMap(const Type* type, bool linkSchema, UsedTypes& usedTypes, oatpp::BaseObject::Property* property = nullptr);
   oatpp::Object<oas3::Schema> generateSchemaForType(const Type* type, bool linkSchema, UsedTypes& usedTypes, oatpp::BaseObject::Property* property = nullptr, const oatpp::Void& defaultValue = nullptr);
 
   oatpp::Object<oas3::RequestBody> generateRequestBody(const Endpoint::Info& endpointInfo, bool linkSchema, UsedTypes& usedTypes);

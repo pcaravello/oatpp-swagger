@@ -349,12 +349,17 @@ class Schema : public oatpp::DTO {
    * Ref.
    */
   DTO_FIELD(String, ref, "$ref");
-
-  /**
-   * OpenAPI oneOf schema support.
-   */
-  DTO_FIELD(List<Object<Schema>>, oneOf, "oneOf");
-  
+ 
+ /**
+  * OpenAPI oneOf schema support.
+  */
+ DTO_FIELD(List<Object<Schema>>, oneOf, "oneOf");
+ 
+ /**
+  * OpenAPI anyOf schema support.
+  */
+ DTO_FIELD(List<Object<Schema>>, anyOf, "anyOf");
+ 
 };
 
 /**
